@@ -97,7 +97,8 @@ public class WidgetHelper {
         intent.setData(data);
 
         return PendingIntent.getBroadcast(context,
-                0 /* no requestCode */, intent, PendingIntent.FLAG_UPDATE_CURRENT);
+                0 /* no requestCode */, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private static int[] findAppWidgetIds(Context context) {

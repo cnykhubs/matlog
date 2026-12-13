@@ -233,7 +233,7 @@
     <string name="copy_command">Copy command</string>
     <string name="adb_command">ADB Command</string>
 
-    <string name="permission_not_granted">This feature will not work without permission to write external storage.</string>
+    <string name="notification_permission_not_granted">Notifications are disabled, so the recording notification may be hidden. You can enable them in system settings.</string>
     <string name="search">Search</string>
     <string name="scrubber">Omit sensitive info</string>
     <string name="scrubber_summary">Omit sensitive info like web urls, phone numbers or emails</string>

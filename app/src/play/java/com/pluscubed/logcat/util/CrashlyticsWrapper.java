@@ -2,20 +2,18 @@ package com.pluscubed.logcat.util;
 
 import android.content.Context;
 
-import com.crashlytics.android.Crashlytics;
-import com.crashlytics.android.core.CrashlyticsCore;
+import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.pluscubed.logcat.BuildConfig;
 
-import io.fabric.sdk.android.Fabric;
-
 /**
- * Wrapper for play build flavor to initialize Crashlytics.
+ * Wrapper for play build flavor to initialize Firebase Crashlytics.
+ *
+ * Replaces the legacy Fabric SDK, which stopped reporting crashes in November 2020.
  */
 public class CrashlyticsWrapper {
     public static void initCrashlytics(Context context) {
-        Crashlytics crashlyticsKit = new Crashlytics.Builder()
-                .core(new CrashlyticsCore.Builder().disabled(BuildConfig.DEBUG).build())
-                .build();
-        Fabric.with(context, crashlyticsKit);
+        // Mirror the old Fabric behavior: only collect crashes from release builds.
+        FirebaseCrashlytics.getInstance()
+                .setCrashlyticsCollectionEnabled(!BuildConfig.DEBUG);
     }
 }

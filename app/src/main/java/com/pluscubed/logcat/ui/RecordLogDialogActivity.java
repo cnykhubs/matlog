@@ -1,10 +1,16 @@
 package com.pluscubed.logcat.ui;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
 import android.app.DialogFragment;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.widget.Toast;
+
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 
 import com.afollestad.materialdialogs.MaterialDialog;
 import com.pluscubed.logcat.R;
@@ -19,9 +25,28 @@ public class RecordLogDialogActivity extends BaseActivity {
 
     public static final String EXTRA_QUERY_SUGGESTIONS = "suggestions";
 
+    private static final int REQUEST_NOTIFICATION_PERMISSION = 1;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // The recording runs as a foreground service; ask (once) for the Android 13+
+        // notification permission so its notification is visible. Non-blocking; the
+        // preference is shared with LogcatActivity so we never nag the user twice.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+                && !getSharedPreferences("permissions", MODE_PRIVATE)
+                        .getBoolean("notification_permission_asked", false)) {
+            getSharedPreferences("permissions", MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("notification_permission_asked", true)
+                    .apply();
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATION_PERMISSION);
+        }
 
         showDialog();
     }

@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.AsyncTask;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -36,6 +37,7 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.WorkerThread;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.view.menu.MenuBuilder;
@@ -106,14 +108,11 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
     // how many suggestions to keep in the autosuggestions text
     private static final int MAX_NUM_SUGGESTIONS = 1000;
 
-    // id requests for access to sdcard
-    private static final int DELETE_SAVED_LOG_REQUEST = 1;
-    private static final int SEND_LOG_ID_REQUEST = 2;
-    private static final int SAVE_LOG_REQUEST = 3;
-    private static final int OPEN_LOG_REQUEST = 4;
-    private static final int COMPLETE_PARTIAL_SELECT_REQUEST = 5;
-    private static final int SHOW_RECORD_LOG_REQUEST = 6;
-    private static final int SHOW_RECORD_LOG_REQUEST_SHORTCUT = 7;
+    private static final int REQUEST_NOTIFICATION_PERMISSION = 8;
+
+    // Shared with RecordLogDialogActivity so the permission is only ever requested once.
+    private static final String PERMISSION_PREFS = "permissions";
+    private static final String PREF_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked";
 
     private static final String INTENT_FILENAME = "filename";
 
@@ -167,33 +166,31 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
 
-        if (grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, R.string.permission_not_granted, Toast.LENGTH_LONG).show();
-            return;
+        if (requestCode == REQUEST_NOTIFICATION_PERMISSION
+                && (grantResults.length == 0 || grantResults[0] != PackageManager.PERMISSION_GRANTED)) {
+            // Recording still works; only the persistent notification may be hidden.
+            Toast.makeText(this, R.string.notification_permission_not_granted, Toast.LENGTH_LONG).show();
         }
+    }
 
-        switch (requestCode) {
-            case DELETE_SAVED_LOG_REQUEST:
-                startDeleteSavedLogsDialog();
-                break;
-            case SEND_LOG_ID_REQUEST:
-                showSendLogDialog();
-                break;
-            case SAVE_LOG_REQUEST:
-                showSaveLogDialog();
-                break;
-            case OPEN_LOG_REQUEST:
-                showOpenLogFileDialog();
-                break;
-            case COMPLETE_PARTIAL_SELECT_REQUEST:
-                completePartialSelect();
-                break;
-            case SHOW_RECORD_LOG_REQUEST:
-                showRecordLogDialog();
-                break;
-            case SHOW_RECORD_LOG_REQUEST_SHORTCUT:
-                handleShortcuts("record");
-                break;
+    /**
+     * Ask (once) for the Android 13+ runtime notification permission so the recording
+     * foreground-service notification is visible. Never blocks any flow; if the user
+     * denied it, recording still works and only the notification may be hidden.
+     */
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+                && !getSharedPreferences(PERMISSION_PREFS, MODE_PRIVATE)
+                        .getBoolean(PREF_NOTIFICATION_PERMISSION_ASKED, false)) {
+            getSharedPreferences(PERMISSION_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(PREF_NOTIFICATION_PERMISSION_ASKED, true)
+                    .apply();
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATION_PERMISSION);
         }
     }
 
@@ -233,6 +230,8 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
         setUpAdapter();
         updateBackgroundColor();
+        requestNotificationPermissionIfNeeded();
+        setUpBackPressedCallback();
         runUpdatesIfNecessaryAndShowWelcomeMessage();
     }
 
@@ -241,14 +240,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
         switch (action) {
             case "record":
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(this,
-                            new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                            SHOW_RECORD_LOG_REQUEST_SHORTCUT);
-                    return;
-                }
-
                 String logFilename = DialogHelper.createLogFilename();
                 String defaultLogLevel = Character.toString(PreferenceHelper.getDefaultLogLevelPreference(this));
 
@@ -490,15 +481,25 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
         return actualSuggestions;
     }
 
-    @Override
-    public void onBackPressed() {
-        if (mSearchViewMenuItem != null && mSearchViewMenuItem.isActionViewExpanded()) {
-            mSearchViewMenuItem.collapseActionView();
-        } else if (mCurrentlyOpenLog != null) {
-            startMainLog();
-        } else {
-            super.onBackPressed();
-        }
+    // Predictive back (default when targeting Android 13+) no longer routes system back
+    // through Activity.onBackPressed(), so the same logic lives on the back dispatcher.
+    private void setUpBackPressedCallback() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (mSearchViewMenuItem != null && mSearchViewMenuItem.isActionViewExpanded()) {
+                    mSearchViewMenuItem.collapseActionView();
+                } else if (mCurrentlyOpenLog != null) {
+                    startMainLog();
+                } else {
+                    // No custom handling left: fall through to the default behavior
+                    // (finish) and keep handling back again next time.
+                    setEnabled(false);
+                    getOnBackPressedDispatcher().onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
     }
 
     @Override
@@ -639,7 +640,7 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
                 showSaveLogZipDialog();
                 return true;
             case android.R.id.home:
-                onBackPressed();
+                getOnBackPressedDispatcher().onBackPressed();
                 return true;
             case R.id.menu_delete_saved_log:
                 startDeleteSavedLogsDialog();
@@ -749,13 +750,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
     private void showRecordLogDialog() {
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    SHOW_RECORD_LOG_REQUEST);
-            return;
-        }
         // start up the dialog-like activity
         String[] suggestions = ArrayUtil.toArray(new ArrayList<>(mSearchSuggestionsSet), String.class);
 
@@ -961,13 +955,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
     private void startDeleteSavedLogsDialog() {
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    DELETE_SAVED_LOG_REQUEST);
-            return;
-        }
         if (!SaveLogHelper.checkSdCard(this)) {
             return;
         }
@@ -1055,14 +1042,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
     private void showSendLogDialog() {
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    SEND_LOG_ID_REQUEST);
-            return;
-        }
-
         LayoutInflater inflater = (LayoutInflater) getSystemService(Context.LAYOUT_INFLATER_SERVICE);
         @SuppressLint("InflateParams") View includeDeviceInfoView = inflater.inflate(R.layout.dialog_send_log, null, false);
         final CheckBox includeDeviceInfoCheckBox = includeDeviceInfoView.findViewById(android.R.id.checkbox);
@@ -1089,14 +1068,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
     }
 
     private void showSaveLogZipDialog() {
-
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    SEND_LOG_ID_REQUEST);
-            return;
-        }
 
         LayoutInflater inflater = (LayoutInflater) getSystemService(Context.LAYOUT_INFLATER_SERVICE);
         @SuppressLint("InflateParams") View includeDeviceInfoView = inflater.inflate(R.layout.dialog_send_log, null, false);
@@ -1318,13 +1289,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
     }
 
     private void showSaveLogDialog() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    SAVE_LOG_REQUEST);
-            return;
-        }
 
         if (!SaveLogHelper.checkSdCard(this)) {
             return;
@@ -1409,13 +1373,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
     private void showOpenLogFileDialog() {
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    OPEN_LOG_REQUEST);
-            return;
-        }
         if (!SaveLogHelper.checkSdCard(this)) {
             return;
         }
@@ -1462,7 +1419,7 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
                 resetDisplayedLog(filename);
 
                 showProgressBar();
-                ((CircularProgressBar) findViewById(R.id.main_progress_bar)).enableIndeterminateMode(false);
+                ((CircularProgressBar) findViewById(R.id.main_progress_bar)).setIndeterminateMode(false);
             }
 
             @Override
@@ -1529,7 +1486,7 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
     private void showProgressBar() {
         ColorScheme colorScheme = PreferenceHelper.getColorScheme(LogcatActivity.this);
-        ((CircularProgressBar) findViewById(R.id.main_progress_bar)).setColor(colorScheme.getSelectedColor(this));
+        ((CircularProgressBar) findViewById(R.id.main_progress_bar)).setProgressBarColor(colorScheme.getSelectedColor(this));
         findViewById(R.id.main_progress_bar).setVisibility(View.VISIBLE);
     }
 
@@ -1620,13 +1577,6 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
 
     private void completePartialSelect() {
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE},
-                    COMPLETE_PARTIAL_SELECT_REQUEST);
-            return;
-        }
         if (!SaveLogHelper.checkSdCard(this)) {
             cancelPartialSelect();
             return;
@@ -1787,7 +1737,7 @@ public class LogcatActivity extends BaseActivity implements FilterListener, LogL
             resetDisplayedLog(null);
 
             showProgressBar();
-            ((CircularProgressBar) findViewById(R.id.main_progress_bar)).enableIndeterminateMode(true);
+            ((CircularProgressBar) findViewById(R.id.main_progress_bar)).setIndeterminateMode(true);
         }
 
         @Override

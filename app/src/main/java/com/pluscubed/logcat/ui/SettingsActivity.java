@@ -11,10 +11,10 @@ import android.preference.Preference.OnPreferenceChangeListener;
 import android.preference.PreferenceFragment;
 import android.preference.SwitchPreference;
 import android.text.TextUtils;
-import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.content.res.AppCompatResources;
 import androidx.appcompat.widget.Toolbar;
 import androidx.localbroadcastmanager.content.LocalBroadcastManager;
@@ -52,6 +52,15 @@ public class SettingsActivity extends BaseActivity {
         //noinspection ConstantConditions
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         setTitle(R.string.settings);
+
+        // Predictive back (default when targeting Android 13+) no longer routes system
+        // back through onKeyDown/onBackPressed, so return the result via the dispatcher.
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                setResultAndFinish();
+            }
+        });
     }
 
     private void setResultAndFinish() {
@@ -61,16 +70,6 @@ public class SettingsActivity extends BaseActivity {
         data.putExtra("bufferChanged", f.getBufferChanged());
         setResult(RESULT_OK, data);
         finish();
-    }
-
-    @Override
-    public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && event.getRepeatCount() == 0) {
-            // set result and finish
-            setResultAndFinish();
-            return true;
-        }
-        return super.onKeyDown(keyCode, event);
     }
 
     @Override

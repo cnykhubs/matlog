@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -76,7 +77,13 @@ public class LogcatRecordingService extends IntentService {
         IntentFilter intentFilter = new IntentFilter(ACTION_STOP_RECORDING);
         intentFilter.addDataScheme(URI_SCHEME);
 
-        registerReceiver(receiver, intentFilter);
+        // Targeting SDK 34+ requires an explicit export flag. The stop broadcast is only
+        // ever sent by this app's own PendingIntent, so keep it not exported.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, intentFilter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(receiver, intentFilter);
+        }
 
         handler = new Handler(Looper.getMainLooper());
     }
@@ -139,9 +146,20 @@ public class LogcatRecordingService extends IntentService {
                 Long.toHexString(new Random().nextLong())));
 
         PendingIntent pendingIntent = PendingIntent.getBroadcast(this,
-                0 /* no requestCode */, stopRecordingIntent, PendingIntent.FLAG_ONE_SHOT);
+                0 /* no requestCode */, stopRecordingIntent,
+                PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
 
         final String CHANNEL_ID = "matlog_logging_channel";
+
+        // The channel must exist before the notification is posted.
+        NotificationManager manager = (NotificationManager) getApplicationContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            final CharSequence name = getString(R.string.app_name);
+            final int importance = NotificationManager.IMPORTANCE_DEFAULT;
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, name, importance);
+            manager.createNotificationChannel(channel);
+        }
+
         // Set the icon, scrolling text and timestamp
         NotificationCompat.Builder notification = new NotificationCompat.Builder(getApplicationContext(), CHANNEL_ID);
         notification.setSmallIcon(R.drawable.notif_icon);
@@ -151,16 +169,14 @@ public class LogcatRecordingService extends IntentService {
         notification.setContentText(getString(R.string.notification_subtext));
         notification.setContentIntent(pendingIntent);
 
-        NotificationManager manager = (NotificationManager) getApplicationContext().getSystemService(Context.NOTIFICATION_SERVICE);
-        // Fix Oreo notifications showing
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            final CharSequence name = getString(R.string.app_name);
-            final int importance = NotificationManager.IMPORTANCE_DEFAULT;
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, name, importance);
-            manager.createNotificationChannel(channel);
+        // Android 14+ requires the foreground service type at startForeground() time;
+        // it must match the type declared in the manifest (specialUse).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(R.string.notification_title, notification.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(R.string.notification_title, notification.build());
         }
-
-        startForeground(R.string.notification_title, notification.build());
     }
 
     protected void onHandleIntent(Intent intent) {

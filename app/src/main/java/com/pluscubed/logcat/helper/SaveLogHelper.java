@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Environment;
 import android.widget.Toast;
 
+import com.pluscubed.logcat.App;
 import com.pluscubed.logcat.R;
 import com.pluscubed.logcat.data.SavedLog;
 import com.pluscubed.logcat.util.UtilLogger;
@@ -87,11 +88,9 @@ public class SaveLogHelper {
     }
 
     public static boolean checkIfSdCardExists() {
-
-        File sdcardDir = Environment.getExternalStorageDirectory();
-
-        return sdcardDir != null && sdcardDir.listFiles() != null;
-
+        // Saved logs live in app-specific storage, which needs no permission.
+        // Prefer external files storage; fall back to internal storage if it is unavailable.
+        return App.get().getExternalFilesDir(null) != null || App.get().getFilesDir() != null;
     }
 
     public static File getFile(String filename) {
@@ -270,12 +269,18 @@ public class SaveLogHelper {
     }
 
     private static File getCatlogDirectory() {
-        File sdcardDir = Environment.getExternalStorageDirectory();
+        // Scoped storage (Android 10+) forbids writing to the shared storage root, so logs
+        // are stored in the app-specific external directory (…/Android/data/<pkg>/files).
+        Context context = App.get();
+        File baseDir = context.getExternalFilesDir(null);
+        if (baseDir == null) {
+            baseDir = context.getFilesDir();
+        }
 
-        File catlogDir = new File(sdcardDir, CATLOG_DIR);
+        File catlogDir = new File(baseDir, CATLOG_DIR);
 
         if (!catlogDir.exists()) {
-            catlogDir.mkdir();
+            catlogDir.mkdirs();
         }
         return catlogDir;
     }

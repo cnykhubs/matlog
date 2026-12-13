@@ -45,7 +45,8 @@ public class SuperUserHelper {
             final String command = String.format("adb shell pm grant %s android.permission.READ_LOGS", BuildConfig.APPLICATION_ID);
             new MaterialDialog.Builder(context)
                     .title(R.string.no_logs_warning_title)
-                    .content(Html.fromHtml(context.getString(R.string.no_logs_warning, context.getString(R.string.app_name), command)))
+                    .content(Html.fromHtml(context.getString(R.string.no_logs_warning, context.getString(R.string.app_name), command),
+                            Html.FROM_HTML_MODE_LEGACY))
                     .positiveText(android.R.string.ok)
                     .neutralText(R.string.copy_command)
                     .onPositive((dialog, which) -> dialog.dismiss())

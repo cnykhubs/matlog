@@ -27,7 +27,12 @@ Taken from CatLog's FAQ:
 
 #### Where are the logs saved?
 
-On the SD card, under ```/sdcard/catlog/saved_logs/```.
+In the app's own external files directory, under
+```/sdcard/Android/data/com.pluscubed.matlog/files/matlog/saved_logs/```
+(or ```com.pluscubed.matloglibre``` for the F-Droid build).
+Modern Android (scoped storage) no longer allows apps to write to the
+shared storage root, so logs live in app-specific storage and are accessed
+through the app's Open / Share / Send actions.
 
 #### I can't see any logs!
 
@@ -40,11 +45,13 @@ If that still doesn't work, you can contact the creator of your ROM to file a bu
 
 Development
 -------------
-- Select `fdroid` build variants to build and run immediately
+- Requires JDK 17+ and an Android SDK with platform 36 (Android 16)
+- Select `fdroid` build variants to build and run immediately (no Firebase needed)
 - For `play` variants:
-    - Put `google-services.json` from Firebase in app/src/main/play/
-    - Put `fabric.properties` in app/
-    - Put signing keys and Fabric API key in local.properties
+    - Put `google-services.json` from Firebase in app/src/play/
+    - Put signing keys in local.properties (optional; debug signing is used otherwise)
+- Crash reporting in the `play` flavor uses Firebase Crashlytics (the legacy
+  Fabric SDK stopped reporting crashes in November 2020)
 
 License
 ---------
