@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -41,10 +41,10 @@ jobs:
 
       # The fdroid flavor needs no Firebase/Google Services secrets.
       - name: Build debug APK
-        run: ./gradlew assembleFdroidDebug --stacktrace
+        run: ./gradlew assembleFdroidDebug --stacktrace 2>&1 | tee gradle-debug.log
 
       - name: Build release APK
-        run: ./gradlew assembleFdroidRelease --stacktrace
+        run: ./gradlew assembleFdroidRelease --stacktrace 2>&1 | tee gradle-release.log
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -52,3 +52,25 @@ jobs:
           name: matlog-fdroid-apks
           path: app/build/outputs/apk/fdroid/**/*.apk
           if-no-files-found: error
+
+      # Surface the Gradle failure as job annotations so it can be read
+      # through the GitHub API, and keep the raw logs downloadable.
+      - name: Surface Gradle errors
+        if: failure()
+        run: |
+          for f in gradle-debug.log gradle-release.log; do
+            [ -f "$f" ] || continue
+            payload="$(grep -E 'FAILURE:|What went wrong|Caused by:|error:|^e: |Execution failed|Could not |Exception|Unsupported' "$f" | head -40 | sed 's/%/%%/g' | awk '{printf "%s%%0A", $0}')"
+            if [ -z "$payload" ]; then
+              payload="$(tail -40 "$f" | sed 's/%/%%/g' | awk '{printf "%s%%0A", $0}')"
+            fi
+            echo "::error title=Gradle failure in $f::${payload:0:3900}"
+          done
+
+      - name: Upload Gradle logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-logs
+          path: gradle-*.log
+          if-no-files-found: ignore
