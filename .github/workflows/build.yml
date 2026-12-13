@@ -60,7 +60,7 @@ jobs:
         run: |
           for f in gradle-debug.log gradle-release.log; do
             [ -f "$f" ] || continue
-            payload="$(grep -E 'FAILURE:|What went wrong|Caused by:|error:|^e: |Execution failed|Could not |Exception|Unsupported' "$f" | head -40 | sed 's/%/%%/g' | awk '{printf "%s%%0A", $0}')"
+            payload="$(grep -E -A3 'FAILURE:|What went wrong|error:|^e: ' "$f" | grep -v '^--$' | head -45 | sed 's/%/%%/g' | awk '{printf "%s%%0A", $0}')"
             if [ -z "$payload" ]; then
               payload="$(tail -40 "$f" | sed 's/%/%%/g' | awk '{printf "%s%%0A", $0}')"
             fi
